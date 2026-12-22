@@ -2,6 +2,16 @@ import { useEffect, useRef, useState } from 'react'
 
 const TOTAL_SECONDS = 10 * 60 * 60 // 10 годин
 
+// Останні 5 секунд запису звук затихає, перші 5 — наростає.
+// На цей час накладаємо один запис на інший, щоб не було чутно стику.
+const OVERLAP_SECONDS = 5
+
+// Формати за пріоритетом: якщо перший не підійшов, беремо наступний
+const FORMATS = [
+  { name: 'OGG', file: './white-noise.ogg', type: 'audio/ogg; codecs=opus' },
+  { name: 'MP3', file: './white-noise.mp3', type: 'audio/mpeg' },
+].filter((format) => new Audio().canPlayType(format.type) !== '')
+
 // Звичайна функція: 3661 -> "01:01:01"
 function formatTime(totalSeconds) {
   const hours = Math.floor(totalSeconds / 3600)
@@ -14,86 +24,141 @@ function formatTime(totalSeconds) {
 
 export default function App() {
   // useState — дані, від зміни яких React перемальовує екран
+  const [formatIndex, setFormatIndex] = useState(0)
   const [audioUrl, setAudioUrl] = useState(null)
-  const [error, setError] = useState(false)
   const [isPlaying, setIsPlaying] = useState(false)
   const [secondsLeft, setSecondsLeft] = useState(TOTAL_SECONDS)
 
   // useRef — значення, зміна яких екран НЕ перемальовує
-  const audioRef = useRef(null) // сам елемент <audio>
+  const playersRef = useRef([]) // два елементи <audio>, грають по черзі
+  const currentRef = useRef(0) // номер того, що грає зараз: 0 або 1
+  const isSwitchingRef = useRef(false) // чи саме зараз запускаємо інший
   const endsAtRef = useRef(0) // момент, коли треба зупинитися
 
-  // useEffect з [] виконується один раз, після появи компонента на екрані.
+  // Це не стан, а обчислення: формати скінчилися — format буде undefined
+  const format = FORMATS[formatIndex]
+
+  function tryNextFormat() {
+    setIsPlaying(false)
+    setAudioUrl(null)
+    setFormatIndex(formatIndex + 1)
+  }
+
+  // useEffect з [format] виконується на початку і щоразу, як змінився format.
   // Завантажуємо файл ПОВНІСТЮ в пам'ять: далі інтернет не потрібен.
   useEffect(() => {
+    if (!format) return
     let url = null
     let cancelled = false
 
     async function loadSound() {
       try {
-        const response = await fetch('./white-noise.wav')
+        const response = await fetch(format.file)
         if (!response.ok) throw new Error(`HTTP ${response.status}`)
-        const blob = await response.blob() // чекаємо на весь файл
+        const data = await response.arrayBuffer() // чекаємо на весь файл
         if (cancelled) return
-        url = URL.createObjectURL(blob) // локальна адреса файлу в пам'яті
+        // Локальна адреса файлу в пам'яті
+        url = URL.createObjectURL(new Blob([data], { type: format.type }))
+        currentRef.current = 0
         setAudioUrl(url)
       } catch {
-        if (!cancelled) setError(true)
+        if (!cancelled) tryNextFormat()
       }
     }
 
     loadSound()
 
-    // Прибирання: виконається, коли компонент зникне з екрана
+    // Прибирання: виконається перед зміною формату або зникненням компонента
     return () => {
       cancelled = true
       if (url) URL.revokeObjectURL(url)
     }
-  }, [])
+  }, [format])
 
-  async function handleClick() {
-    const audio = audioRef.current
-    if (!audio.paused) {
-      audio.pause()
-      return
-    }
-    try {
-      await audio.play()
-    } catch (e) {
-      // AbortError — це просто пауза, натиснута до старту звуку
-      if (e.name !== 'AbortError') setError(true)
-    }
+  function getCurrent() {
+    return playersRef.current[currentRef.current]
   }
 
-  // Події <audio> спрацьовують і від нашої кнопки, і від кнопок
-  // на заблокованому екрані, тому стан змінюємо саме тут
-  function handlePlay() {
+  function getOther() {
+    return playersRef.current[1 - currentRef.current]
+  }
+
+  async function start() {
+    const current = getCurrent()
+    // Телефони дозволяють звук лише після дотику. load() під час натискання
+    // «знайомить» браузер з другим програвачем, щоб потім запустити його самим
+    getOther().load()
+    current.loop = true
+    try {
+      await current.play()
+    } catch {
+      return // натиснули паузу до старту або спрацює onError нижче
+    }
     endsAtRef.current = Date.now() + secondsLeft * 1000
     setIsPlaying(true)
+  }
 
-    // Назва на заблокованому екрані телефона
-    if ('mediaSession' in navigator) {
-      navigator.mediaSession.metadata = new MediaMetadata({ title: 'Білий шум' })
+  function stop() {
+    playersRef.current.forEach((player) => player?.pause())
+    setIsPlaying(false)
+  }
+
+  // Запускаємо другий програвач, поки перший затихає
+  async function startOverlap() {
+    if (isSwitchingRef.current) return
+    isSwitchingRef.current = true
+    const current = getCurrent()
+    const next = getOther()
+    try {
+      next.currentTime = 0
+      next.loop = true
+      await next.play()
+      current.loop = false // дограє до кінця і зупиниться
+      currentRef.current = 1 - currentRef.current
+    } catch {
+      // Телефон не дозволив: не страшно, current має loop і почне спочатку
     }
+    isSwitchingRef.current = false
   }
 
   // Спрацьовує кілька разів на секунду, поки грає звук.
   // Рахуємо за годинником, бо у фоні телефон сповільнює таймери.
-  function handleTimeUpdate() {
-    const audio = audioRef.current
-    if (audio.paused) return
+  function handleTimeUpdate(event) {
+    const player = event.currentTarget
+    if (player !== getCurrent() || player.paused) return
+
     const left = Math.ceil((endsAtRef.current - Date.now()) / 1000)
-    if (left > 0) {
-      setSecondsLeft(left)
-    } else {
-      audio.pause()
+    if (left <= 0) {
+      stop()
+      player.currentTime = 0
       setSecondsLeft(TOTAL_SECONDS)
+      return
     }
+    setSecondsLeft(left)
+
+    if (player.currentTime >= player.duration - OVERLAP_SECONDS) startOverlap()
   }
 
-  let status = 'Завантажую звук на пристрій…'
-  if (audioUrl) status = 'Звук завантажено. Інтернет більше не потрібен.'
-  if (error) status = 'Сталася помилка. Оновіть сторінку.'
+  // Звук зупинив телефон (наприклад, дзвінок) — зупиняємо обидва програвачі
+  function handlePause(event) {
+    if (event.currentTarget === getCurrent()) stop()
+  }
+
+  // Назва і кнопки на заблокованому екрані телефона.
+  // Без [] виконується після кожного малювання, тому start завжди «свіжа»
+  useEffect(() => {
+    if (!('mediaSession' in navigator)) return
+    navigator.mediaSession.metadata ??= new MediaMetadata({ title: 'Білий шум' })
+    navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused'
+    navigator.mediaSession.setActionHandler('play', audioUrl ? start : null)
+    navigator.mediaSession.setActionHandler('pause', audioUrl ? stop : null)
+  })
+
+  let status = 'Не вдалося завантажити звук. Оновіть сторінку.'
+  if (format) status = 'Завантажую звук на пристрій…'
+  if (audioUrl) {
+    status = `Звук у форматі ${format.name} завантажено. Інтернет більше не потрібен.`
+  }
 
   // JSX — розмітка, схожа на HTML. У {дужках} — звичайний JavaScript
   return (
@@ -101,23 +166,28 @@ export default function App() {
       <h1>Білий шум</h1>
       <p className="time">{formatTime(secondsLeft)}</p>
 
-      <button onClick={handleClick} disabled={!audioUrl}>
+      <button onClick={isPlaying ? stop : start} disabled={!audioUrl}>
         {isPlaying ? 'Пауза' : 'Увімкнути'}
       </button>
 
       <p className="status" role="status">{status}</p>
 
-      {/* loop повторює файл по колу */}
-      {audioUrl && (
-        <audio
-          ref={audioRef}
-          src={audioUrl}
-          loop
-          onPlay={handlePlay}
-          onPause={() => setIsPlaying(false)}
-          onTimeUpdate={handleTimeUpdate}
-        />
-      )}
+      {/* Два однакові програвачі. map перетворює масив на елементи,
+          а key допомагає React їх розрізняти */}
+      {audioUrl &&
+        [0, 1].map((index) => (
+          <audio
+            key={index}
+            ref={(element) => {
+              playersRef.current[index] = element
+            }}
+            src={audioUrl}
+            preload="auto"
+            onTimeUpdate={handleTimeUpdate}
+            onPause={handlePause}
+            onError={tryNextFormat}
+          />
+        ))}
     </main>
   )
 }

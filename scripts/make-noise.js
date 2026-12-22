@@ -1,33 +1,40 @@
-// Створює public/white-noise.wav: 3 хвилини білого шуму.
-// Білий шум — це просто випадкові числа, тому стик на повторі без клацання.
-// Запуск: npm run make-noise
-import { writeFileSync } from 'node:fs'
+// Створює 3 хвилини білого шуму у двох форматах:
+//   public/white-noise.ogg — основний (кодек Opus)
+//   public/white-noise.mp3 — резервний, його розуміють усі браузери
+// Потрібна програма ffmpeg. Запуск: npm run make-noise
+import { execFileSync } from 'node:child_process'
+import { statSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 
-const SAMPLE_RATE = 32000 // вимірів звуку на секунду
+const SAMPLE_RATE = 48000 // вимірів звуку на секунду
 const SECONDS = 180
+const FADE_SECONDS = 5 // має збігатися з OVERLAP_SECONDS у src/App.jsx
 const VOLUME = 0.25 // від 0 до 1
 
-const dataSize = SAMPLE_RATE * SECONDS * 2 // 2 байти на кожен вимір
-const wav = Buffer.alloc(44 + dataSize)
-
-// Стандартний заголовок WAV (44 байти)
-wav.write('RIFF', 0)
-wav.writeUInt32LE(36 + dataSize, 4)
-wav.write('WAVEfmt ', 8)
-wav.writeUInt32LE(16, 16) // розмір блоку fmt
-wav.writeUInt16LE(1, 20) // PCM, без стиснення
-wav.writeUInt16LE(1, 22) // 1 канал (моно)
-wav.writeUInt32LE(SAMPLE_RATE, 24)
-wav.writeUInt32LE(SAMPLE_RATE * 2, 28) // байтів на секунду
-wav.writeUInt16LE(2, 32) // байтів на вимір
-wav.writeUInt16LE(16, 34) // бітів на вимір
-wav.write('data', 36)
-wav.writeUInt32LE(dataSize, 40)
-
-for (let i = 44; i < wav.length; i += 2) {
-  const random = Math.random() * 2 - 1 // від -1 до 1
-  wav.writeInt16LE(Math.round(random * VOLUME * 32767), i)
+// Гучність у певну секунду: 0 -> 1 на початку, 1 -> 0 наприкінці.
+// Синус, а не пряма лінія: коли кінець одного запису накладається на
+// початок іншого, загальна гучність лишається сталою, без «провалу».
+function fade(second) {
+  const distanceToEdge = Math.min(second, SECONDS - second)
+  const progress = Math.min(distanceToEdge / FADE_SECONDS, 1)
+  return Math.sin((progress * Math.PI) / 2)
 }
 
-writeFileSync(new URL('../public/white-noise.wav', import.meta.url), wav)
-console.log(`Готово: ${(wav.length / 1e6).toFixed(1)} МБ`)
+// Білий шум — це просто випадкові числа
+const samples = new Int16Array(SAMPLE_RATE * SECONDS)
+for (let i = 0; i < samples.length; i++) {
+  const random = Math.random() * 2 - 1 // від -1 до 1
+  samples[i] = Math.round(random * VOLUME * fade(i / SAMPLE_RATE) * 32767)
+}
+
+function encode(fileName, codecOptions) {
+  const path = fileURLToPath(new URL(`../public/${fileName}`, import.meta.url))
+  const input = ['-f', 's16le', '-ar', String(SAMPLE_RATE), '-ac', '1', '-i', 'pipe:0']
+  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', ...input, ...codecOptions, path], {
+    input: Buffer.from(samples.buffer),
+  })
+  console.log(`${fileName}: ${(statSync(path).size / 1e6).toFixed(1)} МБ`)
+}
+
+encode('white-noise.ogg', ['-c:a', 'libopus', '-b:a', '96k'])
+encode('white-noise.mp3', ['-c:a', 'libmp3lame', '-b:a', '128k'])
