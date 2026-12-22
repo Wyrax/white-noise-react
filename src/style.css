@@ -1,6 +1,6 @@
 body {
   margin: 0;
-  background: #14213d;
+  background: #000;
   color: #f1f4fa;
   font-family: system-ui, sans-serif;
 }
@@ -28,25 +28,31 @@ h1 {
 }
 
 .time {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-family: inherit;
+  cursor: pointer;
   font-size: clamp(56px, 18vw, 120px);
   font-weight: 200;
   font-variant-numeric: tabular-nums;
 }
 
-button {
+.play {
   min-width: 200px;
   padding: 18px 32px;
   border: 0;
   border-radius: 12px;
   background: #fcbf49;
-  color: #14213d;
+  color: #000;
   font: inherit;
   font-size: 20px;
   font-weight: 600;
   cursor: pointer;
 }
 
-button:disabled {
+.play:disabled {
   opacity: 0.4;
   cursor: default;
 }
@@ -58,4 +64,9 @@ button:focus-visible {
 
 .status {
   color: #b4c0d9;
+}
+
+/* Речення переноситься на новий рядок цілком, а не посередині */
+.status span {
+  display: inline-block;
 }

@@ -1,7 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
 
-const TOTAL_SECONDS = 10 * 60 * 60 // 10 годин
-
 // Останні 5 секунд запису звук затихає, перші 5 — наростає.
 // На цей час накладаємо один запис на інший, щоб не було чутно стику.
 const OVERLAP_SECONDS = 5
@@ -27,13 +25,13 @@ export default function App() {
   const [formatIndex, setFormatIndex] = useState(0)
   const [audioUrl, setAudioUrl] = useState(null)
   const [isPlaying, setIsPlaying] = useState(false)
-  const [secondsLeft, setSecondsLeft] = useState(TOTAL_SECONDS)
+  const [secondsPassed, setSecondsPassed] = useState(0)
 
   // useRef — значення, зміна яких екран НЕ перемальовує
   const playersRef = useRef([]) // два елементи <audio>, грають по черзі
   const currentRef = useRef(0) // номер того, що грає зараз: 0 або 1
   const isSwitchingRef = useRef(false) // чи саме зараз запускаємо інший
-  const endsAtRef = useRef(0) // момент, коли треба зупинитися
+  const startedAtRef = useRef(0) // момент, від якого рахуємо час
 
   // Це не стан, а обчислення: формати скінчилися — format буде undefined
   const format = FORMATS[formatIndex]
@@ -94,13 +92,20 @@ export default function App() {
     } catch {
       return // натиснули паузу до старту або спрацює onError нижче
     }
-    endsAtRef.current = Date.now() + secondsLeft * 1000
+    // Після паузи продовжуємо з того часу, на якому зупинилися
+    startedAtRef.current = Date.now() - secondsPassed * 1000
     setIsPlaying(true)
   }
 
   function stop() {
     playersRef.current.forEach((player) => player?.pause())
     setIsPlaying(false)
+  }
+
+  // Клік по таймеру: рахуємо час від нуля, звук при цьому не змінюється
+  function resetTimer() {
+    startedAtRef.current = Date.now()
+    setSecondsPassed(0)
   }
 
   // Запускаємо другий програвач, поки перший затихає
@@ -127,14 +132,7 @@ export default function App() {
     const player = event.currentTarget
     if (player !== getCurrent() || player.paused) return
 
-    const left = Math.ceil((endsAtRef.current - Date.now()) / 1000)
-    if (left <= 0) {
-      stop()
-      player.currentTime = 0
-      setSecondsLeft(TOTAL_SECONDS)
-      return
-    }
-    setSecondsLeft(left)
+    setSecondsPassed(Math.floor((Date.now() - startedAtRef.current) / 1000))
 
     if (player.currentTime >= player.duration - OVERLAP_SECONDS) startOverlap()
   }
@@ -156,21 +154,25 @@ export default function App() {
 
   let status = 'Не вдалося завантажити звук. Оновіть сторінку.'
   if (format) status = 'Завантажую звук на пристрій…'
-  if (audioUrl) {
-    status = `Звук у форматі ${format.name} завантажено. Інтернет більше не потрібен.`
-  }
+  if (audioUrl) status = `Звук у форматі ${format.name} завантажено.`
 
   // JSX — розмітка, схожа на HTML. У {дужках} — звичайний JavaScript
   return (
     <main>
       <h1>Білий шум</h1>
-      <p className="time">{formatTime(secondsLeft)}</p>
+      <button className="time" onClick={resetTimer} title="Обнулити час">
+        {formatTime(secondsPassed)}
+      </button>
 
-      <button onClick={isPlaying ? stop : start} disabled={!audioUrl}>
+      <button className="play" onClick={isPlaying ? stop : start} disabled={!audioUrl}>
         {isPlaying ? 'Пауза' : 'Увімкнути'}
       </button>
 
-      <p className="status" role="status">{status}</p>
+      {/* {' '} — пробіл: сам React переноси рядків у розмітці ігнорує */}
+      <p className="status" role="status">
+        <span>{status}</span>{' '}
+        {audioUrl && <span>Інтернет більше не потрібен.</span>}
+      </p>
 
       {/* Два однакові програвачі. map перетворює масив на елементи,
           а key допомагає React їх розрізняти */}
