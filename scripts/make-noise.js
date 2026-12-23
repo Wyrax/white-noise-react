@@ -9,11 +9,11 @@ import { fileURLToPath } from 'node:url'
 const SAMPLE_RATE = 48000 // вимірів звуку на секунду
 const SECONDS = 180
 const FADE_SECONDS = 5 // має збігатися з OVERLAP_SECONDS у src/App.jsx
-const VOLUME = 0.3 // від 0 до 1
+const VOLUME = 0.34 // від 0 до 1
 
 // Чим менше число, тим нижчий і м'якший шум. Чистий білий шум здається
 // занадто високим, тому частоти, вищі за цю (у герцах), плавно приглушуємо
-const SOFTEN_ABOVE_HZ = 9000
+const SOFTEN_ABOVE_HZ = 6000
 
 // Гучність у певну секунду: 0 -> 1 на початку, 1 -> 0 наприкінці.
 // Синус, а не пряма лінія: коли кінець одного запису накладається на
