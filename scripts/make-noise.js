@@ -9,7 +9,11 @@ import { fileURLToPath } from 'node:url'
 const SAMPLE_RATE = 48000 // вимірів звуку на секунду
 const SECONDS = 180
 const FADE_SECONDS = 5 // має збігатися з OVERLAP_SECONDS у src/App.jsx
-const VOLUME = 0.25 // від 0 до 1
+const VOLUME = 0.3 // від 0 до 1
+
+// Чим менше число, тим нижчий і м'якший шум. Чистий білий шум здається
+// занадто високим, тому частоти, вищі за цю (у герцах), плавно приглушуємо
+const SOFTEN_ABOVE_HZ = 9000
 
 // Гучність у певну секунду: 0 -> 1 на початку, 1 -> 0 наприкінці.
 // Синус, а не пряма лінія: коли кінець одного запису накладається на
@@ -20,11 +24,16 @@ function fade(second) {
   return Math.sin((progress * Math.PI) / 2)
 }
 
-// Білий шум — це просто випадкові числа
+// Білий шум — це просто випадкові числа. Щоб пом'якшити його, рухаємось до
+// кожного нового числа не повністю, а на частку step: різкі стрибки
+// (високі частоти) згладжуються, повільні зміни (низькі) лишаються
+const step = 1 - Math.exp((-2 * Math.PI * SOFTEN_ABOVE_HZ) / SAMPLE_RATE)
+let value = 0
 const samples = new Int16Array(SAMPLE_RATE * SECONDS)
 for (let i = 0; i < samples.length; i++) {
   const random = Math.random() * 2 - 1 // від -1 до 1
-  samples[i] = Math.round(random * VOLUME * fade(i / SAMPLE_RATE) * 32767)
+  value += step * (random - value)
+  samples[i] = Math.round(value * VOLUME * fade(i / SAMPLE_RATE) * 32767)
 }
 
 function encode(fileName, codecOptions) {
