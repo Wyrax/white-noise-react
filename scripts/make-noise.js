@@ -39,7 +39,9 @@ for (let i = 0; i < samples.length; i++) {
 function encode(fileName, codecOptions) {
   const path = fileURLToPath(new URL(`../public/${fileName}`, import.meta.url))
   const input = ['-f', 's16le', '-ar', String(SAMPLE_RATE), '-ac', '1', '-i', 'pipe:0']
-  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', ...input, ...codecOptions, path], {
+  // Записуємо число всередину файлу: сторінка прочитає його для версії у футері
+  const metadata = ['-metadata', `SOFTEN_ABOVE_HZ=${SOFTEN_ABOVE_HZ}Hz`]
+  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', ...input, ...codecOptions, ...metadata, path], {
     input: Buffer.from(samples.buffer),
   })
   console.log(`${fileName}: ${(statSync(path).size / 1e6).toFixed(1)} МБ`)

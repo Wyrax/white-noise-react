@@ -1,4 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
+import { version } from '../package.json'
+
+// "0.6.0" -> "v0.6". Третє число у футері — версія звуку, її беремо з файлу
+const APP_VERSION = 'v' + version.split('.').slice(0, 2).join('.')
 
 // Останні 5 секунд запису звук затихає, перші 5 — наростає.
 // На цей час накладаємо один запис на інший, щоб не було чутно стику.
@@ -20,10 +24,19 @@ function formatTime(totalSeconds) {
     .join(':')
 }
 
+// Версія звуку записана на початку самого файлу (див. scripts/make-noise.js).
+// Читаємо її звідти, тому вона завжди відповідає саме завантаженому файлу
+function readSoundVersion(data) {
+  const start = new TextDecoder('latin1').decode(data.slice(0, 4096))
+  const match = start.match(/SOFTEN_ABOVE_HZ[=\0](\d+)Hz/)
+  return match ? match[1] : null
+}
+
 export default function App() {
   // useState — дані, від зміни яких React перемальовує екран
   const [formatIndex, setFormatIndex] = useState(0)
   const [audioUrl, setAudioUrl] = useState(null)
+  const [soundVersion, setSoundVersion] = useState(null)
   const [isPlaying, setIsPlaying] = useState(false)
   const [secondsPassed, setSecondsPassed] = useState(0)
 
@@ -58,6 +71,7 @@ export default function App() {
         // Локальна адреса файлу в пам'яті
         url = URL.createObjectURL(new Blob([data], { type: format.type }))
         currentRef.current = 0
+        setSoundVersion(readSoundVersion(data))
         setAudioUrl(url)
       } catch {
         if (!cancelled) tryNextFormat()
@@ -157,39 +171,47 @@ export default function App() {
   if (audioUrl) status = `Звук у форматі ${format.name} завантажено.`
 
   // JSX — розмітка, схожа на HTML. У {дужках} — звичайний JavaScript
+  // Компонент повертає один елемент, тому main і footer загорнуті у <>...</>
   return (
-    <main>
-      <h1>Білий шум</h1>
-      <button className="time" onClick={resetTimer} title="Обнулити час">
-        {formatTime(secondsPassed)}
-      </button>
+    <>
+      <main>
+        <h1>Білий шум</h1>
+        <button className="time" onClick={resetTimer} title="Обнулити час">
+          {formatTime(secondsPassed)}
+        </button>
 
-      <button className="play" onClick={isPlaying ? stop : start} disabled={!audioUrl}>
-        {isPlaying ? 'Пауза' : 'Увімкнути'}
-      </button>
+        <button className="play" onClick={isPlaying ? stop : start} disabled={!audioUrl}>
+          {isPlaying ? 'Пауза' : 'Увімкнути'}
+        </button>
 
-      {/* {' '} — пробіл: сам React переноси рядків у розмітці ігнорує */}
-      <p className="status" role="status">
-        <span>{status}</span>{' '}
-        {audioUrl && <span>Інтернет більше не потрібен.</span>}
-      </p>
+        {/* {' '} — пробіл: сам React переноси рядків у розмітці ігнорує */}
+        <p className="status" role="status">
+          <span>{status}</span>{' '}
+          {audioUrl && <span>Інтернет більше не потрібен.</span>}
+        </p>
 
-      {/* Два однакові програвачі. map перетворює масив на елементи,
-          а key допомагає React їх розрізняти */}
-      {audioUrl &&
-        [0, 1].map((index) => (
-          <audio
-            key={index}
-            ref={(element) => {
-              playersRef.current[index] = element
-            }}
-            src={audioUrl}
-            preload="auto"
-            onTimeUpdate={handleTimeUpdate}
-            onPause={handlePause}
-            onError={tryNextFormat}
-          />
-        ))}
-    </main>
+        {/* Два однакові програвачі. map перетворює масив на елементи,
+            а key допомагає React їх розрізняти */}
+        {audioUrl &&
+          [0, 1].map((index) => (
+            <audio
+              key={index}
+              ref={(element) => {
+                playersRef.current[index] = element
+              }}
+              src={audioUrl}
+              preload="auto"
+              onTimeUpdate={handleTimeUpdate}
+              onPause={handlePause}
+              onError={tryNextFormat}
+            />
+          ))}
+      </main>
+
+      <footer>
+        {APP_VERSION}
+        {audioUrl && soundVersion && `.${soundVersion}`}
+      </footer>
+    </>
   )
 }
