@@ -104,6 +104,22 @@ async function downloadHead(id, format) {
   return readHead(await fetchBytes(getFile(id, format), { headers, cache: 'no-store' }))
 }
 
+// Малюнки іконок: команди для SVG на полі 24×24
+const ICONS = {
+  play: 'M7 4.5v15a1 1 0 0 0 1.5.86l12-7.5a1 1 0 0 0 0-1.72l-12-7.5A1 1 0 0 0 7 4.5z',
+  pause: 'M6 4h4v16H6zM14 4h4v16h-4z',
+  stop: 'M6 5h12a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z',
+}
+
+// Маленький компонент: name — це властивість (props), яку передає App
+function Icon({ name }) {
+  return (
+    <svg viewBox="0 0 24 24" width="32" height="32" fill="currentColor" aria-hidden="true">
+      <path d={ICONS[name]} />
+    </svg>
+  )
+}
+
 export default function App() {
   // useState — дані, від зміни яких React перемальовує екран
   const [formatIndex, setFormatIndex] = useState(0)
@@ -132,7 +148,7 @@ export default function App() {
     const oldSounds = Object.values(soundsRef.current)
     soundsRef.current = {}
     oldSounds.forEach(releaseSound)
-    stop()
+    pause()
     setLoadedIds([])
     setSound(null)
     setFormatIndex(formatIndex + 1)
@@ -223,10 +239,19 @@ export default function App() {
     syncPlayers() // раптом вибір змінили, поки звук запускався
   }
 
-  function stop() {
+  function pause() {
     clearInterval(fadeTimerRef.current)
     playersRef.current.forEach((player) => player.pause())
     setIsPlaying(false)
+  }
+
+  // Стоп — це пауза плюс повернення на початок: і звуку, і таймера
+  function stop() {
+    pause()
+    playersRef.current.forEach((player) => {
+      player.currentTime = 0
+    })
+    setSecondsPassed(0)
   }
 
   // Клік по таймеру: рахуємо час від нуля, звук при цьому не змінюється
@@ -307,7 +332,7 @@ export default function App() {
       // Телефон не дозволив другий програвач: міняємо звук у першому
       setPlayerSound(currentRef.current, soundsRef.current[choiceRef.current])
       setSound(playerSoundsRef.current[currentRef.current])
-      previous.play().catch(stop)
+      previous.play().catch(pause)
       return
     }
 
@@ -356,7 +381,7 @@ export default function App() {
   function handlePause(event) {
     if (event.currentTarget === getCurrent()) {
       // Звук зупинив телефон (наприклад, дзвінок) — зупиняємо обидва програвачі
-      if (event.currentTarget.paused) stop()
+      if (event.currentTarget.paused) pause()
     } else {
       // Другий програвач звільнився: готуємо його до наступного запуску
       syncPlayers()
@@ -383,7 +408,8 @@ export default function App() {
     navigator.mediaSession.metadata ??= new MediaMetadata({ title: 'Білий шум' })
     navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused'
     navigator.mediaSession.setActionHandler('play', sound ? start : null)
-    navigator.mediaSession.setActionHandler('pause', sound ? stop : null)
+    navigator.mediaSession.setActionHandler('pause', sound ? pause : null)
+    navigator.mediaSession.setActionHandler('stop', sound ? stop : null)
   })
 
   let status = 'Не вдалося завантажити звук. Оновіть сторінку.'
@@ -402,9 +428,26 @@ export default function App() {
           {formatTime(secondsPassed)}
         </button>
 
-        <button className="play" onClick={isPlaying ? stop : start} disabled={!sound}>
-          {isPlaying ? 'Пауза' : 'Увімкнути'}
-        </button>
+        {/* Іконки зрозумілі без перекладу, а aria-label озвучить кнопку
+            тим, хто користується програмою читання з екрана */}
+        <div className="controls">
+          <button
+            className="play"
+            onClick={isPlaying ? pause : start}
+            disabled={!sound}
+            aria-label={isPlaying ? 'Пауза' : 'Увімкнути'}
+          >
+            <Icon name={isPlaying ? 'pause' : 'play'} />
+          </button>
+          <button
+            className="stop"
+            onClick={stop}
+            disabled={!isPlaying && secondsPassed === 0}
+            aria-label="Зупинити"
+          >
+            <Icon name="stop" />
+          </button>
+        </div>
 
         {/* {' '} — пробіл: сам React переноси рядків у розмітці ігнорує */}
         <p className="status" role="status">
