@@ -1,4 +1,5 @@
 body {
+  color-scheme: dark;
   margin: 0;
   background: #000;
   color: #f1f4fa;
@@ -62,7 +63,8 @@ h1 {
   cursor: default;
 }
 
-button:focus-visible {
+button:focus-visible,
+select:focus-visible {
   outline: 3px solid #f1f4fa;
   outline-offset: 4px;
 }
@@ -74,6 +76,23 @@ button:focus-visible {
 /* Речення переноситься на новий рядок цілком, а не посередині */
 .status span {
   display: inline-block;
+}
+
+.choice {
+  min-width: 200px;
+  padding: 12px 16px;
+  border: 1px solid #4a5468;
+  border-radius: 12px;
+  background: #12161f;
+  color: inherit;
+  font: inherit;
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.choice:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 
 footer {
