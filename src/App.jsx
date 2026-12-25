@@ -22,6 +22,7 @@ const CHOICES = [
   { id: 'high', name: 'Високі частоти' },
   { id: 'middle', name: 'Середні частоти' },
   { id: 'low', name: 'Низькі частоти' },
+  { id: 'lowest', name: 'Дуже низькі частоти' },
 ]
 const DEFAULT_CHOICE = 'middle'
 const STORAGE_KEY = 'white-noise-choice'

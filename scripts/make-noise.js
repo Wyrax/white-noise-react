@@ -17,6 +17,7 @@ const VARIANTS = [
   { id: 'high', softenAboveHz: 9000, volume: 0.3 },
   { id: 'middle', softenAboveHz: 6000, volume: 0.34 },
   { id: 'low', softenAboveHz: 3000, volume: 0.446 },
+  { id: 'lowest', softenAboveHz: 1000, volume: 0.83 },
 ]
 
 // Гучність у певну секунду: 0 -> 1 на початку, 1 -> 0 наприкінці.
